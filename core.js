@@ -89,13 +89,28 @@
     return !error && data === true;
   }
 
+
+  /* ---------- light client cache (keeps page loads off the database) ---------- */
+  async function cached(key, ttlMs, fetcher) {
+    try {
+      const raw = localStorage.getItem("ak-c:" + key);
+      if (raw) { const o = JSON.parse(raw); if (o && Date.now() - o.t < ttlMs) return o.v; }
+    } catch (e) {}
+    const v = await fetcher();
+    try { localStorage.setItem("ak:c:" + key, JSON.stringify({ t: Date.now(), v })); } catch (e) {}
+    return v;
+  }
+
   /* settings (cached for the page) */
   let settingsCache = null;
   async function settings() {
     if (settingsCache) return settingsCache;
-    const { data } = await client().from("ac_settings").select("key,value");
-    settingsCache = {};
-    (data || []).forEach((r) => (settingsCache[r.key] = r.value));
+    settingsCache = await cached("settings", 10 * 60 * 1000, async () => {
+      const { data } = await client().from("ac_settings").select("key,value");
+      const o = {};
+      (data || []).forEach((r) => (o[r.key] = r.value));
+      return o;
+    });
     return settingsCache;
   }
 
@@ -182,7 +197,7 @@
 
   window.AK = Object.assign(window.AK || {}, {
     $, $$, esc, money, click, toast, initTheme, initReveal, initNav, client, session, user, profile, isAdmin,
-    settings, paintHeader, requireAuth, coverStyle, icon, GRADE_LABEL, qs, fmtDate, ytId,
+    settings, cached, paintHeader, requireAuth, coverStyle, icon, GRADE_LABEL, qs, fmtDate, ytId,
   });
 
   document.addEventListener("DOMContentLoaded", () => {

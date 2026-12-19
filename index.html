@@ -118,7 +118,10 @@
 <script>
 (async function(){
   const AK = window.AK;
-  const { data: courses } = await AK.client().from('ac_courses').select('id,title,subtitle,price,old_price,cover,grade,subtitle').eq('is_published',true).order('position').limit(3);
+  const courses = await AK.cached('featured', 5*60*1000, async () => {
+    const { data } = await AK.client().from('ac_courses').select('id,title,subtitle,price,old_price,cover,grade,hours').eq('is_published',true).order('position').limit(3);
+    return data || [];
+  });
   const box = document.getElementById('featured');
   if (!courses || !courses.length) { box.innerHTML = '<p class="muted">مفيش كورسات منشورة دلوقتي.</p>'; return; }
   box.innerHTML = courses.map(c => `

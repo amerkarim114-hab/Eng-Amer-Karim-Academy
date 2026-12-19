@@ -35,8 +35,10 @@
 (async function(){
   const AK = window.AK, list = document.getElementById('list');
   let all = [];
-  const { data } = await AK.client().from('ac_courses').select('*').eq('is_published',true).order('position');
-  all = data || [];
+  all = await AK.cached('courses', 5*60*1000, async () => {
+    const { data } = await AK.client().from('ac_courses').select('id,title,subtitle,price,old_price,cover,grade,hours,position').eq('is_published',true).order('position');
+    return data || [];
+  });
   function render(g){
     const rows = g ? all.filter(c => c.grade === g) : all;
     if (!rows.length) { list.innerHTML = '<p class="muted">مفيش كورسات في الصف ده دلوقتي.</p>'; return; }
