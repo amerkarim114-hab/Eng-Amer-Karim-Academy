@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>المحاضرة — Amer Karim</title>
+<link rel="icon" href="logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Cairo:wght@600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="chrome"></div>
+<div class="wrap" id="app"><div class="skeleton" style="height:320px;margin:1.5rem 0"></div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="core.js"></script>
+<script src="chrome.js"></script>
+<script>
+(async function(){
+  const AK = window.AK, app = document.getElementById('app');
+  const lid = AK.qs('lesson');
+  if (!lid) { app.innerHTML = '<p class="section">المحاضرة مش محددة. <a href="courses.html">ارجع للكورسات</a></p>'; return; }
+  const { data: lesson } = await AK.client().from('ac_lessons').select('id,course_id,section_id,title,duration,is_free,position').eq('id', lid).maybeSingle();
+  if (!lesson) { app.innerHTML = '<p class="section">المحاضرة مش موجودة. <a href="courses.html">ارجع للكورسات</a></p>'; return; }
+  const [{ data: course }, { data: secs }, { data: lessons }, u] = await Promise.all([
+    AK.client().from('ac_courses').select('*').eq('id', lesson.course_id).maybeSingle(),
+    AK.client().from('ac_sections').select('*').eq('course_id', lesson.course_id).order('position'),
+    AK.client().from('ac_lessons').select('id,course_id,section_id,title,duration,is_free,position').eq('course_id', lesson.course_id).order('position'),
+    AK.user()
+  ]);
+  let enrolled = false, pending = false;
+  if (u) {
+    const { data: en } = await AK.client().from('ac_enrollments').select('status').eq('course_id', lesson.course_id).eq('user_id', u.id).maybeSingle();
+    enrolled = !!(en && en.status === 'active'); pending = !!(en && en.status === 'pending');
+  }
+  const allowed = enrolled || lesson.is_free;
+  let video = null;
+  if (allowed) {
+    const { data } = await AK.client().rpc('ac_lesson_video', { p_lesson: Number(lid) });
+    video = data;
+  }
+  document.title = lesson.title + ' — Amer Karim';
+  const done = JSON.parse(localStorage.getItem('ak-done') || '[]');
+  const flat = lessons || [];
+  const idx = flat.findIndex(l => String(l.id) === String(lid));
+  const prev = flat[idx - 1], next = flat[idx + 1];
+  const yid = AK.ytId(video);
+
+  const stage = allowed
+    ? (yid
+        ? `<div class="stage"><iframe src="https://www.youtube.com/embed/${yid}?rel=0" allow="accelerometer;autoplay;clipboard-write;encrypted-media;picture-in-picture" allowfullscreen></iframe></div>`
+        : (video
+            ? `<div class="stage"><video controls playsinline src="${AK.esc(video)}"></video></div>`
+            : `<div class="stage"><div class="stage__empty">
+                 <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>
+                 <p style="color:#cbd5e1;margin:0">فيديو المحاضرة هيتضاف قريب من لوحة الإدارة.</p></div></div>`))
+    : `<div class="stage"><div class="paywall"><div class="paywall__box">
+         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#f97316" stroke-width="1.8" style="margin:0 auto .6rem"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+         <h3>المحاضرة دي مقفولة</h3>
+         <p>اشترك في «${AK.esc(course.title)}» عشان تفتح كل المحاضرات والسكاشن.</p>
+         <a class="btn" href="checkout.html?course=${encodeURIComponent(course.id)}">اشترك الآن — ${AK.money(course.price)} جنيه</a>
+         ${u ? '' : '<p class="tiny" style="margin-top:.7rem"><a href="login.html?next=' + encodeURIComponent('player.html?lesson=' + lid) + '" style="color:#fdba74">عندك حساب؟ سجل دخولك</a></p>'}
+       </div></div></div>`;
+
+  const sidebar = (secs || []).map((s, i) => {
+    const ls = flat.filter(l => l.section_id === s.id);
+    const hasActive = ls.some(l => String(l.id) === String(lid));
+    return `<div class="acc ${hasActive ? 'is-open' : ''}">
+      <div class="acc__head"><span class="n">${i + 1}</span><span style="font-size:.9rem">${AK.esc(s.title)}</span>
+      <svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></div>
+      <div class="acc__body">${ls.map(l => {
+        const open = enrolled || l.is_free;
+        const isDone = done.includes(String(l.id));
+        return `<a class="lesson ${open ? '' : 'is-locked'} ${isDone ? 'is-done' : ''} ${String(l.id) === String(lid) ? 'is-free' : ''}" href="${open ? 'player.html?lesson=' + l.id : 'checkout.html?course=' + encodeURIComponent(course.id)}">
+          <span class="lesson__ico">${isDone ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 13 4 4L19 7"/></svg>' : open ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>' : '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>'}</span>
+          <span class="lesson__t" style="font-size:.84rem">${AK.esc(l.title)}</span><span class="lesson__d">${AK.esc(l.duration || '')}</span></a>`;
+      }).join('')}</div></div>`;
+  }).join('');
+
+  app.innerHTML = `
+  <div class="player-layout">
+    <div>
+      <div style="display:flex;align-items:center;gap:.5rem;margin-bottom:.7rem;flex-wrap:wrap">
+        <a class="badge badge--muted" href="course.html?id=${encodeURIComponent(course.id)}">${AK.esc(course.title)}</a>
+        ${lesson.is_free ? '<span class="badge badge--ok">محاضرة مجانية</span>' : ''}
+        ${enrolled ? '<span class="badge badge--ok">مفعل</span>' : ''}
+      </div>
+      ${stage}
+      <div class="lesson-title">${AK.esc(lesson.title)}</div>
+      <div class="muted tiny">المدة: ${AK.esc(lesson.duration || '—')} · Eng Amer Karim</div>
+      <div class="lesson-nav">
+        ${prev ? `<a class="btn btn--sm btn--ghost" href="player.html?lesson=${prev.id}">← السابق</a>` : '<span></span>'}
+        ${allowed ? `<button class="btn btn--sm btn--soft" id="doneBtn">علّم كمحاضرة مكتملة</button>` : ''}
+        ${next ? `<a class="btn btn--sm" href="${(enrolled || next.is_free) ? 'player.html?lesson=' + next.id : 'checkout.html?course=' + encodeURIComponent(course.id)}">التالي →</a>` : '<span></span>'}
+      </div>
+    </div>
+    <aside>
+      <div class="card" style="padding:1rem">
+        <h3 style="font-size:.95rem;margin-bottom:.7rem">محتوى الكورس</h3>
+        ${sidebar}
+      </div>
+    </aside>
+  </div>`;
+  document.querySelectorAll('.acc__head').forEach(h => h.addEventListener('click', () => { h.parentElement.classList.toggle('is-open'); AK.click(); }));
+  const db = document.getElementById('doneBtn');
+  if (db) db.addEventListener('click', () => {
+    const arr = JSON.parse(localStorage.getItem('ak-done') || '[]');
+    if (!arr.includes(String(lid))) arr.push(String(lid));
+    localStorage.setItem('ak-done', JSON.stringify(arr));
+    db.textContent = '✓ مكتملة'; AK.toast('تمام، اتسجلت كمحاضرة مكتملة', 'ok');
+  });
+})();
+</script>
+</body>
+</html>

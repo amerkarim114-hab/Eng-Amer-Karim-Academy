@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>الدفع — Amer Karim</title>
+<link rel="icon" href="logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Cairo:wght@600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="chrome"></div>
+<section class="section">
+  <div class="wrap" id="app"><div class="skeleton" style="height:260px"></div></div>
+</section>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="core.js"></script>
+<script src="chrome.js"></script>
+<script>
+(async function(){
+  const AK = window.AK, app = document.getElementById('app');
+  const cid = AK.qs('course');
+  const u = await AK.requireAuth();
+  if (!u || !cid) return;
+  const [{ data: course }, s, { data: en }] = await Promise.all([
+    AK.client().from('ac_courses').select('*').eq('id', cid).maybeSingle(),
+    AK.settings(),
+    AK.client().from('ac_enrollments').select('status').eq('course_id', cid).eq('user_id', u.id).maybeSingle()
+  ]);
+  if (!course) { app.innerHTML = '<p>الكورس مش موجود.</p>'; return; }
+  if (en && en.status === 'active') { location.href = 'course.html?id=' + encodeURIComponent(cid); return; }
+
+  const wallet = s.wallet_number || '';
+  const walletLabel = s.wallet_label || 'فودافون كاش';
+  const insta = s.instapay_address || '';
+  const pendingBlock = `
+    <div class="card" style="padding:1.6rem;text-align:center">
+      <div class="badge badge--pending" style="font-size:.85rem">تحت المراجعة</div>
+      <h2 style="margin-top:.8rem">طلبك وصل، مستني تأكيد التحويل</h2>
+      <p class="muted">هنراجع التحويل ونفعّل الكورس على حسابك. عادةً بيتم في نفس اليوم، ولو احتجنا حاجة هنكلمك على رقمك.</p>
+      <a class="btn btn--ghost" href="account.html">تابع حالة الطلب من حسابي</a>
+    </div>`;
+
+  if (en && en.status === 'pending') {
+    app.innerHTML = `<h1 style="margin-bottom:1rem">الدفع</h1>` + pendingBlock;
+    return;
+  }
+
+  app.innerHTML = `
+  <h1 style="margin-bottom:.3rem">الدفع والاشتراك</h1>
+  <p class="muted" style="margin-bottom:1.4rem">${AK.esc(course.title)} — <b class="price">${AK.money(course.price)} جنيه</b></p>
+  <div class="course-layout">
+    <div>
+      <div class="card" style="padding:1.4rem;margin-bottom:1.2rem">
+        <h3>١ — حوّل المبلغ</h3>
+        <div class="steps" style="margin:.8rem 0">
+          <div class="step"><span class="step__n"></span><div>
+            <b>${AK.esc(walletLabel)}</b>
+            <div class="copy-row"><span id="wnum">${AK.esc(wallet)}</span>
+              <button class="btn btn--sm btn--soft" id="copyBtn" type="button">انسخ</button></div>
+            <div class="hint">حوّل <b>${AK.money(course.price)} جنيه</b> بالظبط على الرقم ده من محفظتك.</div>
+          </div></div>
+          ${insta ? `<div class="step"><span class="step__n"></span><div><b>أو InstaPay</b>
+            <div class="copy-row"><span>${AK.esc(insta)}</span></div></div></div>` : ''}
+          <div class="step"><span class="step__n"></span><div><b>خد صورة التحويل</b>
+            <div class="hint">صوّر الشاشة اللي فيها المبلغ ورقم المحفظة اللي حوّلت منها ورقم العملية.</div></div></div>
+        </div>
+      </div>
+      <div class="card" style="padding:1.4rem">
+        <h3>٢ — ابعتلنا إثبات التحويل</h3>
+        <form id="payForm" style="margin-top:.8rem">
+          <div class="grid grid--2" style="gap:0 1rem">
+            <div class="field"><label class="label" for="sender">الرقم اللي حوّلت منه</label>
+              <input class="input" id="sender" inputmode="tel" required placeholder="01xxxxxxxxx"></div>
+            <div class="field"><label class="label" for="ref">رقم العملية / المرجع</label>
+              <input class="input" id="ref" placeholder="من رسالة التحويل"></div>
+          </div>
+          <div class="field"><label class="label" for="receipt">صورة التحويل</label>
+            <input class="input" id="receipt" type="file" accept="image/*,application/pdf" required>
+            <span class="hint">صورة واضحة، أقل من 5 ميجا.</span></div>
+          <div class="err" id="err"></div>
+          <button class="btn btn--block" id="go" type="submit">ابعت الإثبات وفعّل الكورس</button>
+          <p class="tiny muted center" style="margin-top:.6rem">الكورس بيتفعل بعد ما نتأكد من التحويل.</p>
+        </form>
+      </div>
+    </div>
+    <aside class="card buy-card">
+      <div class="muted tiny">ملخص الطلب</div>
+      <div class="price">${AK.money(course.price)} <small>جنيه</small></div>
+      <ul>
+        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 13 4 4L19 7"/></svg> ${AK.esc(course.title)}</li>
+        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 13 4 4L19 7"/></svg> وصول دائم بعد التفعيل</li>
+        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 13 4 4L19 7"/></svg> دعم على واتساب</li>
+      </ul>
+      <p class="tiny muted">لو حصلت مشكلة في التحويل كلمنا على واتساب وهنساعدك.</p>
+    </aside>
+  </div>`;
+
+  const copy = document.getElementById('copyBtn');
+  if (copy) copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(wallet); AK.toast('اتنسخ الرقم', 'ok'); }
+    catch (e) { AK.toast('انسخ الرقم يدويًا: ' + wallet); }
+  });
+
+  document.getElementById('payForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = document.getElementById('err'), go = document.getElementById('go');
+    err.textContent = '';
+    const file = document.getElementById('receipt').files[0];
+    const sender = document.getElementById('sender').value.trim();
+    const ref = document.getElementById('ref').value.trim();
+    if (!/^01[0-9]{9}$/.test(sender)) { err.textContent = 'اكتب الرقم اللي حوّلت منه صح'; return; }
+    if (file && file.size > 5 * 1024 * 1024) { err.textContent = 'الصورة أكبر من 5 ميجا'; return; }
+    go.disabled = true; go.textContent = 'بنرفع الإثبات…';
+    let path = null;
+    if (file) {
+      const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+      path = u.id + '/' + Date.now() + '.' + ext;
+      const up = await AK.client().storage.from('receipts').upload(path, file, { upsert: false });
+      if (up.error) { err.textContent = 'مشكلة في رفع الصورة: ' + up.error.message; go.disabled = false; go.textContent = 'ابعت الإثبات وفعّل الكورس'; return; }
+    }
+    const { error: pe } = await AK.client().from('ac_payments').insert({
+      user_id: u.id, course_id: cid, amount: course.price, method: insta ? 'wallet_or_instapay' : 'vodafone_cash',
+      sender_number: sender, reference: ref || null, receipt_path: path, status: 'pending'
+    });
+    if (pe) { err.textContent = 'مشكلة في تسجيل الطلب: ' + pe.message; go.disabled = false; go.textContent = 'ابعت الإثبات وفعّل الكورس'; return; }
+    await AK.client().from('ac_enrollments').upsert({ user_id: u.id, course_id: cid, status: 'pending' }, { onConflict: 'user_id,course_id', ignoreDuplicates: true });
+    app.innerHTML = `<h1 style="margin-bottom:1rem">الدفع</h1>` + pendingBlock;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    AK.toast('وصلنا طلبك، مستنيين تأكيد التحويل', 'ok');
+  });
+})();
+</script>
+</body>
+</html>

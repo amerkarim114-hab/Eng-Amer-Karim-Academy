@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>لوحة الإدارة — Amer Karim</title>
+<link rel="icon" href="logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Cairo:wght@600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="chrome"></div>
+<section class="section">
+  <div class="wrap" id="app"><div class="skeleton" style="height:240px"></div></div>
+</section>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="core.js"></script>
+<script src="chrome.js"></script>
+<script>
+(async function(){
+  const AK = window.AK, app = document.getElementById('app');
+  const u = await AK.requireAuth(); if (!u) return;
+  const admin = await AK.isAdmin();
+  if (!admin) {
+    app.innerHTML = `<div class="card center" style="padding:2.4rem"><h2>الصفحة دي للإدارة</h2>
+      <p class="muted">الحساب ده مش عليه صلاحية إدارة. لو إنت صاحب المنصة، سجل دخولك بالإيميل المسجل في إعدادات الإدارة.</p>
+      <a class="btn btn--ghost" href="index.html">الرئيسية</a></div>`;
+    return;
+  }
+  const s = await AK.settings();
+  const [{ data: pays }, { data: profiles }, { data: courses }, { data: lessons }] = await Promise.all([
+    AK.client().from('ac_payments').select('*').order('created_at', { ascending: false }).limit(200),
+    AK.client().from('ac_profiles').select('*'),
+    AK.client().from('ac_courses').select('*').order('position'),
+    AK.client().from('ac_lessons').select('id,course_id,section_id,title,duration,is_free,position').order('position')
+  ]);
+  const pmap = {}; (profiles || []).forEach(p => pmap[p.id] = p);
+  const cmap = {}; (courses || []).forEach(c => cmap[c.id] = c);
+  const pending = (pays || []).filter(p => p.status === 'pending');
+  const approved = (pays || []).filter(p => p.status === 'approved');
+  const revenue = approved.reduce((a, b) => a + Number(b.amount || 0), 0);
+
+  app.innerHTML = `
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1.2rem">
+    <div><h1 style="margin:0">لوحة الإدارة</h1><p class="muted" style="margin:0">مراجعة التحويلات وتفعيل الكورسات</p></div>
+    <a class="btn btn--ghost btn--sm" href="index.html">الموقع</a>
+  </div>
+  <div class="grid grid--4" style="margin-bottom:1.4rem">
+    <div class="stat"><b>${pending.length}</b><span>طلب دفع مستني مراجعة</span></div>
+    <div class="stat"><b>${(profiles || []).length}</b><span>طالب مسجل</span></div>
+    <div class="stat"><b>${approved.length}</b><span>دفعة متفعلة</span></div>
+    <div class="stat"><b>${AK.money(revenue)}</b><span>إجمالي المدفوع (جنيه)</span></div>
+  </div>
+  <div class="tabs" id="tabs">
+    <button class="tab is-active" data-t="pay">التحويلات</button>
+    <button class="tab" data-t="students">الطلاب</button>
+    <button class="tab" data-t="lessons">المحاضرات</button>
+    <button class="tab" data-t="settings">إعدادات الدفع</button>
+  </div>
+  <div id="panel"></div>`;
+
+  function payPanel(filter) {
+    const rows = (pays || []).filter(p => filter === 'all' ? true : p.status === filter);
+    if (!rows.length) return '<p class="muted">مفيش تحويلات في القسم ده.</p>';
+    return `<div class="table-wrap"><table><thead><tr><th>الطالب</th><th>الكورس</th><th>المبلغ</th><th>من رقم</th><th>المرجع</th><th>الإثبات</th><th>التاريخ</th><th>الحالة</th><th></th></tr></thead><tbody>
+    ${rows.map(p => {
+      const pr = pmap[p.user_id] || {};
+      return `<tr data-row="${p.id}">
+        <td><b>${AK.esc(pr.full_name || '—')}</b><div class="tiny muted">${AK.esc(pr.phone || '')}</div></td>
+        <td>${AK.esc((cmap[p.course_id] || {}).title || p.course_id)}</td>
+        <td>${AK.money(p.amount)}</td>
+        <td dir="ltr">${AK.esc(p.sender_number || '—')}</td>
+        <td>${AK.esc(p.reference || '—')}</td>
+        <td>${p.receipt_path ? `<a class="btn btn--sm btn--ghost" href="#" data-receipt="${AK.esc(p.receipt_path)}">اعرض</a>` : '—'}</td>
+        <td class="tiny">${AK.fmtDate(p.created_at)}</td>
+        <td>${p.status === 'approved' ? '<span class="badge badge--ok">متفعل</span>' : p.status === 'rejected' ? '<span class="badge badge--no">مرفوض</span>' : '<span class="badge badge--pending">مستني</span>'}</td>
+        <td>${p.status === 'pending' ? `<div style="display:flex;gap:.3rem"><button class="btn btn--sm" data-ok="${p.id}">تفعيل</button><button class="btn btn--sm btn--ghost" data-no="${p.id}">رفض</button></div>` : ''}</td>
+      </tr>`;
+    }).join('')}</tbody></table></div>
+    <p class="tiny muted" style="margin-top:.6rem">«تفعيل» بيفتح الكورس للطالب فورًا على حسابه.</p>`;
+  }
+
+  function studentsPanel() {
+    const rows = profiles || [];
+    if (!rows.length) return '<p class="muted">مفيش طلاب لسه.</p>';
+    return `<div class="table-wrap"><table><thead><tr><th>الاسم</th><th>الموبايل</th><th>الإيميل</th><th>الصف</th><th>تاريخ التسجيل</th></tr></thead><tbody>
+      ${rows.map(p => `<tr><td>${AK.esc(p.full_name || '—')}</td><td dir="ltr">${AK.esc(p.phone || '—')}</td><td>${AK.esc(p.email || '—')}</td><td>${AK.GRADE_LABEL[p.grade] || '—'}</td><td class="tiny">${AK.fmtDate(p.created_at)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+  }
+
+  function lessonsPanel() {
+    const byCourse = {};
+    (lessons || []).forEach(l => { (byCourse[l.course_id] = byCourse[l.course_id] || []).push(l); });
+    return (courses || []).map(c => `
+      <div class="card" style="padding:1.1rem;margin-bottom:1rem">
+        <h3 style="font-size:1rem;margin-bottom:.6rem">${AK.esc(c.title)} <span class="tiny muted">(${(byCourse[c.id] || []).length} محاضرة)</span></h3>
+        ${(byCourse[c.id] || []).map(l => `
+          <div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;padding:.45rem 0;border-bottom:1px solid var(--line)">
+            <span style="flex:1;min-width:180px;font-size:.86rem">${AK.esc(l.title)} ${l.is_free ? '<span class="badge badge--ok">مجانية</span>' : ''}</span>
+            <input class="input" style="max-width:340px" placeholder="لينك الفيديو (YouTube أو mp4)" value="${AK.esc(l.video_url || '')}" data-vid="${l.id}">
+            <button class="btn btn--sm btn--soft" data-savevid="${l.id}">حفظ</button>
+          </div>`).join('')}
+        <div style="display:flex;gap:.5rem;margin-top:.8rem;flex-wrap:wrap">
+          <input class="input" style="max-width:240px" placeholder="اسم محاضرة جديدة" id="nt-${c.id}">
+          <select class="select" style="max-width:200px" id="ns-${c.id}"></select>
+          <button class="btn btn--sm" data-addlesson="${c.id}">أضف محاضرة</button>
+        </div>
+      </div>`).join('');
+  }
+
+  function settingsPanel() {
+    return `<div class="card" style="padding:1.4rem;max-width:620px">
+      <h3>إعدادات الدفع والتواصل</h3>
+      <div class="field"><label class="label">اسم المحفظة</label><input class="input" id="st-wallet_label" value="${AK.esc(s.wallet_label || '')}"></div>
+      <div class="field"><label class="label">رقم المحفظة اللي الطلاب بيحوّلوا عليه</label><input class="input" dir="ltr" id="st-wallet_number" value="${AK.esc(s.wallet_number || '')}"></div>
+      <div class="field"><label class="label">عنوان InstaPay (اختياري)</label><input class="input" dir="ltr" id="st-instapay_address" value="${AK.esc(s.instapay_address || '')}"></div>
+      <div class="field"><label class="label">رقم واتساب الدعم</label><input class="input" dir="ltr" id="st-support_phone" value="${AK.esc(s.support_phone || '')}"></div>
+      <div class="field"><label class="label">إيميل الدعم</label><input class="input" dir="ltr" id="st-support_email" value="${AK.esc(s.support_email || '')}"></div>
+      <button class="btn" id="saveSettings">حفظ الإعدادات</button>
+    </div>`;
+  }
+
+  const panel = document.getElementById('panel');
+  function show(t) {
+    if (t === 'pay') panel.innerHTML = `
+      <div style="display:flex;gap:.4rem;margin-bottom:.8rem">
+        <button class="tab is-active" data-f="pending">مستني المراجعة (${pending.length})</button>
+        <button class="tab" data-f="approved">متفعلة</button>
+        <button class="tab" data-f="all">الكل</button>
+      </div><div id="paybox">${payPanel('pending')}</div>`;
+    else if (t === 'students') panel.innerHTML = studentsPanel();
+    else if (t === 'lessons') panel.innerHTML = lessonsPanel();
+    else panel.innerHTML = settingsPanel();
+    bind();
+  }
+
+  function bind() {
+    document.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('[data-f]').forEach(x => x.classList.remove('is-active'));
+      b.classList.add('is-active');
+      document.getElementById('paybox').innerHTML = payPanel(b.dataset.f); bind();
+    }));
+    document.querySelectorAll('[data-ok]').forEach(b => b.addEventListener('click', () => review(b.dataset.ok, true)));
+    document.querySelectorAll('[data-no]').forEach(b => b.addEventListener('click', () => review(b.dataset.no, false)));
+    document.querySelectorAll('[data-receipt]').forEach(a => a.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const { data, error } = await AK.client().storage.from('receipts').createSignedUrl(a.dataset.receipt, 300);
+      if (error || !data) { AK.toast('مش قادر أفتح الصورة', 'err'); return; }
+      window.open(data.signedUrl, '_blank');
+    }));
+    document.querySelectorAll('[data-savevid]').forEach(b => b.addEventListener('click', async () => {
+      const id = b.dataset.savevid;
+      const val = document.querySelector('[data-vid="' + id + '"]').value.trim();
+      const { error } = await AK.client().from('ac_lessons').update({ video_url: val || null }).eq('id', id);
+      if (error) AK.toast('مشكلة: ' + error.message, 'err'); else AK.toast('اتحفظ لينك الفيديو', 'ok');
+    }));
+    document.querySelectorAll('[data-addlesson]').forEach(b => b.addEventListener('click', async () => {
+      const cid = b.dataset.addlesson;
+      const title = document.getElementById('nt-' + cid).value.trim();
+      if (!title) { AK.toast('اكتب اسم المحاضرة', 'err'); return; }
+      const { data: secs } = await AK.client().from('ac_sections').select('id').eq('course_id', cid).order('position').limit(1);
+      const sid = secs && secs[0] ? secs[0].id : null;
+      const { error } = await AK.client().from('ac_lessons').insert({ course_id: cid, section_id: sid, title, position: 99 });
+      if (error) AK.toast('مشكلة: ' + error.message, 'err');
+      else { AK.toast('اتضافت المحاضرة', 'ok'); show('lessons'); }
+    }));
+    const ss = document.getElementById('saveSettings');
+    if (ss) ss.addEventListener('click', async () => {
+      const keys = ['wallet_label', 'wallet_number', 'instapay_address', 'support_phone', 'support_email'];
+      for (const k of keys) {
+        const el = document.getElementById('st-' + k); if (!el) continue;
+        await AK.client().from('ac_settings').upsert({ key: k, value: el.value.trim(), is_public: true }, { onConflict: 'key' });
+      }
+      AK.toast('اتحفظت الإعدادات', 'ok');
+    });
+  }
+
+  async function review(id, approve) {
+    const note = approve ? null : (prompt('سبب الرفض (اختياري)') || null);
+    const { error } = await AK.client().rpc('ac_admin_review', { p_payment: Number(id), p_approve: approve, p_note: note });
+    if (error) { AK.toast('مشكلة: ' + error.message, 'err'); return; }
+    AK.toast(approve ? 'اتفعل الكورس للطالب' : 'اترفض الطلب', approve ? 'ok' : 'err');
+    location.reload();
+  }
+
+  document.querySelectorAll('#tabs .tab').forEach(t => t.addEventListener('click', () => {
+    document.querySelectorAll('#tabs .tab').forEach(x => x.classList.remove('is-active'));
+    t.classList.add('is-active'); show(t.dataset.t);
+  }));
+  show('pay');
+})();
+</script>
+</body>
+</html>

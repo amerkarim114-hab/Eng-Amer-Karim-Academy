@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>حسابي — Amer Karim</title>
+<link rel="icon" href="logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Cairo:wght@600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="chrome"></div>
+<div class="wrap account-layout">
+  <aside class="card side">
+    <div class="center" style="margin-bottom:.8rem">
+      <img class="avatar" id="avatar" src="https://unvlvlwsoxzueycbmqfa.supabase.co/storage/v1/object/public/site/amer.jpg" alt="">
+      <div style="font-weight:800;margin-top:.5rem" id="sideName">—</div>
+      <div class="tiny muted" id="sideMail">—</div>
+    </div>
+    <a href="#profile" class="is-active">بياناتي</a>
+    <a href="#courses">كورساتي</a>
+    <a href="#payments">المدفوعات</a>
+    <a href="courses.html">الكورسات</a>
+    <a href="#" data-logout>تسجيل الخروج</a>
+  </aside>
+  <main id="app"><div class="skeleton" style="height:220px"></div></main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="core.js"></script>
+<script src="chrome.js"></script>
+<script>
+(async function(){
+  const AK = window.AK, app = document.getElementById('app');
+  const u = await AK.requireAuth(); if (!u) return;
+  const p = await AK.profile();
+  document.getElementById('sideName').textContent = (p && p.full_name) || 'طالب';
+  document.getElementById('sideMail').textContent = u.email || '';
+  const [{ data: ens }, { data: pays }, { data: courses }] = await Promise.all([
+    AK.client().from('ac_enrollments').select('*').eq('user_id', u.id).order('created_at', { ascending: false }),
+    AK.client().from('ac_payments').select('*').eq('user_id', u.id).order('created_at', { ascending: false }),
+    AK.client().from('ac_courses').select('id,title,price,cover,grade')
+  ]);
+  const cmap = {}; (courses || []).forEach(c => cmap[c.id] = c);
+  const statusBadge = (s) => s === 'active' ? '<span class="badge badge--ok">مفعل</span>' : s === 'pending' ? '<span class="badge badge--pending">تحت المراجعة</span>' : s === 'rejected' ? '<span class="badge badge--no">مرفوض</span>' : '<span class="badge badge--muted">' + AK.esc(s) + '</span>';
+
+  app.innerHTML = `
+  <section id="profile" class="card" style="padding:1.4rem;margin-bottom:1.2rem">
+    <h2 style="font-size:1.2rem">بياناتي</h2>
+    <form id="pf" class="grid grid--2" style="gap:0 1rem;margin-top:.8rem">
+      <div class="field"><label class="label">الاسم بالكامل</label><input class="input" id="full_name" value="${AK.esc(p.full_name || '')}"></div>
+      <div class="field"><label class="label">رقم الموبايل</label><input class="input" id="phone" inputmode="tel" value="${AK.esc(p.phone || '')}"></div>
+      <div class="field"><label class="label">الإيميل</label><input class="input" value="${AK.esc(u.email || '')}" disabled></div>
+      <div class="field"><label class="label">الصف الدراسي</label>
+        <select class="select" id="grade">
+          <option value="">اختار</option>
+          <option value="first" ${p.grade==='first'?'selected':''}>الصف الأول الثانوي</option>
+          <option value="second" ${p.grade==='second'?'selected':''}>الصف الثاني الثانوي</option>
+          <option value="third" ${p.grade==='third'?'selected':''}>الصف الثالث الثانوي</option>
+        </select></div>
+    </form>
+    <button class="btn" id="saveP">حفظ البيانات</button>
+  </section>
+
+  <section id="courses" style="margin-bottom:1.2rem">
+    <h2 style="font-size:1.2rem">كورساتي</h2>
+    ${(ens && ens.length) ? `<div class="grid grid--2">${ens.map(e => {
+      const c = cmap[e.course_id] || { title: e.course_id, price: 0, cover: 'default' };
+      return `<div class="card" style="padding:1rem">
+        <div style="display:flex;gap:.7rem;align-items:center">
+          <div style="width:46px;height:46px;border-radius:12px;display:grid;place-items:center;color:#fff;flex:0 0 auto;${AK.coverStyle(c.cover)}">${AK.icon(c.cover)}</div>
+          <div style="flex:1"><b>${AK.esc(c.title)}</b><div class="tiny muted">${AK.GRADE_LABEL[c.grade] || ''}</div></div>
+          ${statusBadge(e.status)}
+        </div>
+        <div style="margin-top:.8rem;display:flex;gap:.5rem">
+          ${e.status === 'active'
+            ? `<a class="btn btn--sm" href="course.html?id=${encodeURIComponent(e.course_id)}">ادخل الكورس</a>`
+            : e.status === 'pending'
+              ? `<a class="btn btn--sm btn--ghost" href="course.html?id=${encodeURIComponent(e.course_id)}">تفاصيل الكورس</a>`
+              : `<a class="btn btn--sm" href="checkout.html?course=${encodeURIComponent(e.course_id)}">اشترك</a>`}
+        </div>
+      </div>`;
+    }).join('')}</div>` : '<p class="muted">لسه مشترك في كورس. <a href="courses.html" style="color:var(--orange);font-weight:700">اتفرج على الكورسات</a></p>'}
+  </section>
+
+  <section id="payments">
+    <h2 style="font-size:1.2rem">المدفوعات</h2>
+    ${(pays && pays.length) ? `<div class="table-wrap"><table><thead><tr><th>الكورس</th><th>المبلغ</th><th>الطريقة</th><th>من رقم</th><th>التاريخ</th><th>الحالة</th></tr></thead><tbody>
+      ${pays.map(x => `<tr><td>${AK.esc((cmap[x.course_id] || {}).title || x.course_id)}</td><td>${AK.money(x.amount)}</td><td>${x.method === 'instapay' ? 'InstaPay' : 'محفظة موبايل'}</td><td>${AK.esc(x.sender_number || '—')}</td><td>${AK.fmtDate(x.created_at)}</td><td>${x.status === 'approved' ? '<span class="badge badge--ok">تم</span>' : x.status === 'rejected' ? '<span class="badge badge--no">مرفوض</span>' : '<span class="badge badge--pending">تحت المراجعة</span>'}</td></tr>`).join('')}
+    </tbody></table></div>` : '<p class="muted">مفيش مدفوعات لسه.</p>'}
+  </section>`;
+
+  document.getElementById('saveP').addEventListener('click', async () => {
+    const patch = {
+      id: u.id, full_name: document.getElementById('full_name').value.trim(),
+      phone: document.getElementById('phone').value.trim(), grade: document.getElementById('grade').value, email: u.email
+    };
+    const { error } = await AK.client().from('ac_profiles').upsert(patch, { onConflict: 'id' });
+    if (error) AK.toast('مشكلة في الحفظ: ' + error.message, 'err');
+    else { AK.toast('اتحفظت بياناتك', 'ok'); document.getElementById('sideName').textContent = patch.full_name || 'طالب'; }
+  });
+  document.querySelectorAll('[data-logout]').forEach(a => a.addEventListener('click', async (e) => { e.preventDefault(); await AK.client().auth.signOut(); location.href = 'index.html'; }));
+  document.querySelectorAll('.side a').forEach(a => a.addEventListener('click', () => { document.querySelectorAll('.side a').forEach(x => x.classList.remove('is-active')); a.classList.add('is-active'); }));
+})();
+</script>
+</body>
+</html>

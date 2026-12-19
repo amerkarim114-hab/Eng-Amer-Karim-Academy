@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>الكورسات — Amer Karim</title>
+<link rel="icon" href="logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Cairo:wght@600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="chrome"></div>
+<section class="section">
+  <div class="wrap">
+    <div class="section__head">
+      <span class="eyebrow">الكورسات</span>
+      <h1>اختار صفك وابدأ</h1>
+      <p>كل كورس فيه سكاشن مرتبة ومحاضرات، وأول محاضرة مفتوحة مجانًا.</p>
+    </div>
+    <div class="tabs" id="tabs">
+      <button class="tab is-active" data-g="">الكل</button>
+      <button class="tab" data-g="first">الصف الأول</button>
+      <button class="tab" data-g="second">الصف الثاني</button>
+      <button class="tab" data-g="third">الصف الثالث</button>
+    </div>
+    <div class="grid grid--3" id="list"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+  </div>
+</section>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="core.js"></script>
+<script src="chrome.js"></script>
+<script>
+(async function(){
+  const AK = window.AK, list = document.getElementById('list');
+  let all = [];
+  const { data } = await AK.client().from('ac_courses').select('*').eq('is_published',true).order('position');
+  all = data || [];
+  function render(g){
+    const rows = g ? all.filter(c => c.grade === g) : all;
+    if (!rows.length) { list.innerHTML = '<p class="muted">مفيش كورسات في الصف ده دلوقتي.</p>'; return; }
+    list.innerHTML = rows.map(c => `
+      <article class="card course-card reveal is-in">
+        <div class="course-card__cover" style="${AK.coverStyle(c.cover)}">${AK.icon(c.cover)}</div>
+        <div class="course-card__body">
+          <h3 class="course-card__title">${AK.esc(c.title)}</h3>
+          <ul class="course-card__list">
+            <li>${AK.esc(c.subtitle || 'شرح شامل + تدريبات')}</li>
+            <li>${AK.GRADE_LABEL[c.grade] || ''}</li>
+            <li>${c.hours ? c.hours + ' ساعة محتوى' : 'محتوى متكامل'}</li>
+          </ul>
+          <div class="course-card__foot">
+            <span class="price">${AK.money(c.price)} <small>جنيه</small>${c.old_price ? `<span class="old-price">${AK.money(c.old_price)}</span>` : ''}</span>
+            <a class="btn btn--sm btn--pill" href="course.html?id=${encodeURIComponent(c.id)}">الدخول للكورس</a>
+          </div>
+        </div>
+      </article>`).join('');
+  }
+  const g0 = AK.qs('grade') || '';
+  document.querySelectorAll('#tabs .tab').forEach(t => {
+    if (t.dataset.g === g0) { document.querySelectorAll('#tabs .tab').forEach(x=>x.classList.remove('is-active')); t.classList.add('is-active'); }
+    t.addEventListener('click', () => {
+      document.querySelectorAll('#tabs .tab').forEach(x=>x.classList.remove('is-active'));
+      t.classList.add('is-active'); render(t.dataset.g);
+      history.replaceState(null,'', t.dataset.g ? '?grade='+t.dataset.g : 'courses.html');
+    });
+  });
+  render(g0);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تسجيل الدخول — Amer Karim</title>
+<link rel="icon" href="logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Cairo:wght@600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="chrome"></div>
+<main class="auth">
+  <div class="blob blob--1"></div><div class="blob blob--2"></div>
+  <div class="auth__card">
+    <h1>سجل دخولك</h1>
+    <p class="sub">ادخل على حسابك برقم الموبايل أو الإيميل وكلمة السر المسجلين بيهم قبل كده</p>
+    <form id="f">
+      <div class="field"><label class="label" for="email">الإيميل أو رقم الموبايل</label>
+        <input class="input" id="email" name="email" autocomplete="username" required></div>
+      <div class="field"><label class="label" for="password">كلمة السر</label>
+        <input class="input" id="password" name="password" type="password" autocomplete="current-password" required></div>
+      <div class="err" id="err"></div>
+      <button class="btn btn--block" id="go" type="submit">تسجيل الدخول</button>
+    </form>
+    <p class="center tiny muted" style="margin-top:1rem">لا يوجد لديك حساب؟ <a href="register.html" style="color:var(--orange);font-weight:700">انشئ حسابك الآن !</a></p>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="core.js"></script>
+<script src="chrome.js"></script>
+<script>
+(function(){
+  const AK = window.AK, f = document.getElementById('f'), err = document.getElementById('err'), go = document.getElementById('go');
+  const next = AK.qs('next') || 'account.html';
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault(); err.textContent = ''; go.disabled = true; go.textContent = 'بيدخل…';
+    let email = document.getElementById('email').value.trim();
+    if (/^01[0-9]{9}$/.test(email)) {
+      const { data } = await AK.client().from('ac_profiles').select('email').eq('phone', email).maybeSingle();
+      if (data && data.email) email = data.email; else { err.textContent = 'الرقم ده مش مسجل عندنا'; go.disabled = false; go.textContent = 'تسجيل الدخول'; return; }
+    }
+    const { error } = await AK.client().auth.signInWithPassword({ email, password: document.getElementById('password').value });
+    if (error) { err.textContent = error.message === 'Invalid login credentials' ? 'الإيميل أو كلمة السر غلط' : error.message; go.disabled = false; go.textContent = 'تسجيل الدخول'; return; }
+    location.href = next;
+  });
+})();
+</script>
+</body>
+</html>

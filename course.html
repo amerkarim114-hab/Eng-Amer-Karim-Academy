@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>الكورس — Amer Karim</title>
+<link rel="icon" href="logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Cairo:wght@600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="chrome"></div>
+<section class="section">
+  <div class="wrap" id="app"><div class="skeleton" style="height:180px"></div></div>
+</section>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="core.js"></script>
+<script src="chrome.js"></script>
+<script>
+(async function(){
+  const AK = window.AK, app = document.getElementById('app');
+  const id = AK.qs('id');
+  if (!id) { app.innerHTML = '<p>الكورس مش موجود. <a href="courses.html">ارجع للكورسات</a></p>'; return; }
+  const [{ data: c }, { data: secs }, { data: lessons }, u] = await Promise.all([
+    AK.client().from('ac_courses').select('*').eq('id', id).maybeSingle(),
+    AK.client().from('ac_sections').select('*').eq('course_id', id).order('position'),
+    AK.client().from('ac_lessons').select('id,course_id,section_id,title,duration,is_free,position').eq('course_id', id).order('position'),
+    AK.user()
+  ]);
+  if (!c) { app.innerHTML = '<p>الكورس مش موجود. <a href="courses.html">ارجع للكورسات</a></p>'; return; }
+  document.title = c.title + ' — Amer Karim';
+  let enrolled = false, pending = false;
+  if (u) {
+    const { data: en } = await AK.client().from('ac_enrollments').select('status').eq('course_id', id).eq('user_id', u.id).maybeSingle();
+    enrolled = !!(en && en.status === 'active');
+    pending = !!(en && en.status === 'pending');
+  }
+  const firstFree = (lessons || []).find(l => l.is_free) || (lessons || [])[0];
+  const count = (lessons || []).length;
+  const acc = (secs || []).map((s, i) => {
+    const ls = (lessons || []).filter(l => l.section_id === s.id);
+    return `<div class="acc ${i === 0 ? 'is-open' : ''}">
+      <div class="acc__head"><span class="n">${i + 1}</span><span>${AK.esc(s.title)}</span>
+        <span class="muted tiny">${ls.length} محاضرة</span>
+        <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></div>
+      <div class="acc__body">${ls.map(l => {
+        const open = enrolled || l.is_free;
+        const href = open ? `player.html?lesson=${l.id}` : `checkout.html?course=${encodeURIComponent(c.id)}`;
+        return `<a class="lesson ${open ? (l.is_free ? 'is-free' : '') : 'is-locked'}" href="${href}">
+          <span class="lesson__ico">${open
+            ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'
+            : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>'}</span>
+          <span class="lesson__t">${AK.esc(l.title)}</span>
+          ${l.is_free ? '<span class="badge badge--ok">مجانية</span>' : ''}
+          <span class="lesson__d">${AK.esc(l.duration || '')}</span></a>`;
+      }).join('')}</div></div>`;
+  }).join('');
+
+  app.innerHTML = `
+  <div class="course-hero" style="${AK.coverStyle(c.cover)}">
+    <span class="chip">${AK.GRADE_LABEL[c.grade] || ''}</span>
+    <h1>${AK.esc(c.title)}</h1>
+    <p>${AK.esc(c.subtitle || '')}</p>
+    <div class="course-hero__meta">
+      <span class="chip">${count} محاضرة</span>
+      <span class="chip">${(secs || []).length} سكشن</span>
+      ${c.hours ? `<span class="chip">${c.hours} ساعة</span>` : ''}
+      <span class="chip">مع Eng Amer Karim</span>
+    </div>
+  </div>
+  <div class="course-layout">
+    <div>
+      <div class="card" style="padding:1.3rem;margin-bottom:1.2rem">
+        <h3>عن الكورس</h3>
+        <p>${AK.esc(c.description || '')}</p>
+      </div>
+      <h3 style="margin-bottom:.8rem">محتوى الكورس</h3>
+      ${acc || '<p class="muted">المحتوى بيتجهز.</p>'}
+    </div>
+    <aside class="card buy-card">
+      <div class="muted tiny">سعر الكورس</div>
+      <div class="price">${AK.money(c.price)} <small>جنيه</small>${c.old_price ? `<span class="old-price">${AK.money(c.old_price)}</span>` : ''}</div>
+      <ul>
+        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 13 4 4L19 7"/></svg> كل المحاضرات والسكاشن</li>
+        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 13 4 4L19 7"/></svg> ملخصات وتدريبات</li>
+        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 13 4 4L19 7"/></svg> متابعة على واتساب</li>
+        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 13 4 4L19 7"/></svg> الوصول متاح دايمًا بعد التفعيل</li>
+      </ul>
+      ${enrolled
+        ? `<a class="btn btn--block" href="player.html?lesson=${firstFree ? firstFree.id : ''}">كمّل من المحاضرة الأولى</a>
+           <p class="center tiny" style="color:var(--emerald);margin-top:.6rem">الكورس متفعل على حسابك ✓</p>`
+        : pending
+          ? `<a class="btn btn--block btn--ghost" href="account.html">الدفع تحت المراجعة</a><p class="center tiny muted" style="margin-top:.6rem">هنفعل الكورس أول ما نأكد التحويل.</p>`
+          : `<a class="btn btn--block" href="checkout.html?course=${encodeURIComponent(c.id)}">اشترك الآن !</a>
+             ${firstFree ? `<a class="btn btn--block btn--ghost" style="margin-top:.5rem" href="player.html?lesson=${firstFree.id}">اتفرج على المحاضرة المجانية</a>` : ''}`
+      }
+      <p class="center tiny muted" style="margin-top:.8rem">الدفع تحويل محفظة موبايل، والتفعيل بعد مراجعة التحويل.</p>
+    </aside>
+  </div>`;
+  document.querySelectorAll('.acc__head').forEach(h => h.addEventListener('click', () => { h.parentElement.classList.toggle('is-open'); AK.click(); }));
+})();
+</script>
+</body>
+</html>
